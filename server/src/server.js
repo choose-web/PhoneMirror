@@ -4,7 +4,7 @@ import { randomInt, randomBytes } from 'node:crypto';
 
 const port = Number(process.env.PORT || 8080);
 const pairingTtlMs = Number(process.env.PAIRING_TTL_MS || 5 * 60 * 1000);
-const wss = new WebSocketServer({ port, maxPayload: 256 * 1024 });
+const wss = new WebSocketServer({ port, host: '0.0.0.0', maxPayload: 256 * 1024 });
 const rooms = new Map();       // roomId -> { pin, expiresAt, members:Set<WebSocket> }
 const clients = new Map();     // ws -> { roomId, peerId }
 const pinToRoom = new Map();   // six-digit temporary code -> roomId
