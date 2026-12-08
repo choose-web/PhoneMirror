@@ -2,6 +2,7 @@
 package com.phonemirror.app.network
 
 import android.content.Context
+import android.content.Intent
 import org.json.JSONObject
 import org.webrtc.*
 import java.util.concurrent.atomic.AtomicBoolean
@@ -31,8 +32,14 @@ class WebRtcSession(
         }
     }
 
+    private val appContext = context.applicationContext
+    private var eglBase: EglBase? = null
+    private var textureHelper: SurfaceTextureHelper? = null
     private val factory: PeerConnectionFactory
     private var peer: PeerConnection? = null
+    private var screenCapturer: ScreenCapturerAndroid? = null
+    private var screenSource: VideoSource? = null
+    private var screenTrack: VideoTrack? = null
 
     init {
         initialize(context)
@@ -102,6 +109,49 @@ class WebRtcSession(
 
         peer = factory.createPeerConnection(iceServers, observer)
             ?: throw IllegalStateException("Could not create WebRTC connection")
+    }
+
+    fun startScreenCapture(permissionData: Intent) {
+        if (screenTrack != null) {
+            onStatus("Screen sharing is already active")
+            return
+        }
+
+        val connection = peer ?: return
+
+        try {
+            val capturer = ScreenCapturerAndroid(
+                permissionData,
+                object : android.media.projection.MediaProjection.Callback() {
+                    override fun onStop() {
+                        onStatus("Screen capture permission was revoked")
+                    }
+                }
+            )
+
+            val egl = EglBase.create()
+            val helper = SurfaceTextureHelper.create(
+                "PhoneMirrorCapture",
+                egl.eglBaseContext
+            ) ?: throw IllegalStateException("Could not create texture helper")
+
+            val source = factory.createVideoSource(capturer.isScreencast)
+            capturer.initialize(helper, appContext, source.capturerObserver)
+
+            val track = factory.createVideoTrack("phonemirror-screen", source)
+            connection.addTrack(track, listOf("phonemirror-stream"))
+
+            eglBase = egl
+            textureHelper = helper
+            screenCapturer = capturer
+            screenSource = source
+            screenTrack = track
+
+            capturer.startCapture(1280, 720, 15)
+            onStatus("Screen capture started")
+        } catch (e: Exception) {
+            onStatus("Screen capture failed: ${e.message}")
+        }
     }
 
     fun createOffer() {
@@ -207,7 +257,26 @@ class WebRtcSession(
         peer?.addIceCandidate(candidate)
     }
 
+    private fun stopScreenCapture() {
+        try {
+            screenCapturer?.stopCapture()
+        } catch (e: Exception) {
+            onStatus("Screen capture stopped: ${e.message}")
+        }
+        screenCapturer?.dispose()
+        screenTrack?.dispose()
+        screenSource?.dispose()
+        textureHelper?.dispose()
+        textureHelper = null
+        eglBase?.release()
+        eglBase = null
+        screenCapturer = null
+        screenTrack = null
+        screenSource = null
+    }
+
     fun close() {
+        stopScreenCapture()
         peer?.close()
         peer?.dispose()
         peer = null
