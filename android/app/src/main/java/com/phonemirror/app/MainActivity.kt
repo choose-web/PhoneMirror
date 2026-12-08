@@ -1,6 +1,10 @@
 package com.phonemirror.app
 
 import android.os.Bundle
+import android.content.Intent
+import android.media.projection.MediaProjectionManager
+import androidx.activity.result.contract.ActivityResultContracts
+import com.phonemirror.app.capture.ScreenCaptureService
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.ComponentActivity
@@ -15,16 +19,31 @@ import com.phonemirror.app.network.SignalingClient
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val screenCaptureLauncher = registerForActivityResult(
+            ActivityResultContracts.StartActivityForResult()
+        ) { result ->
+            if (result.resultCode == RESULT_OK && result.data != null) {
+                val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                    action = ScreenCaptureService.ACTION_START
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
+                    putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
+                }
+                startForegroundService(serviceIntent)
+            }
+        }
         setContent {
             MaterialTheme {
-                PairingScreen()
+                PairingScreen(onStartScreenShare = {
+                    val manager = getSystemService(MediaProjectionManager::class.java)
+                    screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
+                })
             }
         }
     }
 }
 
 @Composable
-fun PairingScreen() {
+fun PairingScreen(onStartScreenShare: () -> Unit) {
     var serverUrl by remember {
         mutableStateOf("wss://phonemirror-server.onrender.com")
     }
@@ -169,10 +188,12 @@ fun PairingScreen() {
                 Text("Disconnect")
             }
 
-            Text(
-                "Live screen mirroring is coming in the next stage.",
-                style = MaterialTheme.typography.bodySmall
-            )
+            Button(
+                onClick = onStartScreenShare,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Start screen sharing")
+            }
         }
     }
 }
