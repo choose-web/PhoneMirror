@@ -1,3 +1,4 @@
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -15,11 +16,15 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
-compileOptions {
-    sourceCompatibility = JavaVersion.VERSION_17
-    targetCompatibility = JavaVersion.VERSION_17
-}
-    buildFeatures { compose = true }
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
+    }
 }
 
 dependencies {
@@ -32,6 +37,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // WebRTC dependency is added in the media milestone after validating the selected artifact.
-    // Current candidate: io.github.webrtc-sdk:android:150.7871.09
+
+    // WebRTC
+    implementation("io.github.webrtc-sdk:android:150.7871.09")
 }
+
