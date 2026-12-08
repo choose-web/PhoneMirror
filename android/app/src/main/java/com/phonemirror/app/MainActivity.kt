@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun PairingScreen() {
     var serverUrl by remember {
-        mutableStateOf("ws://127.0.0.1:8080")
+        mutableStateOf("wss://phonemirror-server.onrender.com")
     }
     var pairingCode by remember { mutableStateOf("") }
     var generatedCode by remember { mutableStateOf("") }
