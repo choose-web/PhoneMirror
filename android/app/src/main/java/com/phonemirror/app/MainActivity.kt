@@ -12,28 +12,32 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import com.phonemirror.app.network.WebRtcSession
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.phonemirror.app.network.SignalingClient
 
 class MainActivity : ComponentActivity() {
+    private var projectionResult by mutableStateOf<Intent?>(null)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val screenCaptureLauncher = registerForActivityResult(
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
             if (result.resultCode == RESULT_OK && result.data != null) {
-                val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
+                projectionResult = result.data
+                /* val serviceIntent = Intent(this, ScreenCaptureService::class.java).apply {
                     action = ScreenCaptureService.ACTION_START
                     putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                     putExtra(ScreenCaptureService.EXTRA_RESULT_DATA, result.data)
                 }
-                startForegroundService(serviceIntent)
+                startForegroundService(serviceIntent) */
             }
         }
         setContent {
             MaterialTheme {
-                PairingScreen(onStartScreenShare = {
+                PairingScreen(projectionData = projectionResult, onProjectionHandled = { projectionResult = null }, onStartScreenShare = {
                     val manager = getSystemService(MediaProjectionManager::class.java)
                     screenCaptureLauncher.launch(manager.createScreenCaptureIntent())
                 })
@@ -43,7 +47,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun PairingScreen(onStartScreenShare: () -> Unit) {
+fun PairingScreen(projectionData: Intent?, onProjectionHandled: () -> Unit, onStartScreenShare: () -> Unit) {
     var serverUrl by remember {
         mutableStateOf("wss://phonemirror-server.onrender.com")
     }
@@ -51,8 +55,45 @@ fun PairingScreen(onStartScreenShare: () -> Unit) {
     var generatedCode by remember { mutableStateOf("") }
     var status by remember { mutableStateOf("Not connected") }
     var client by remember { mutableStateOf<SignalingClient?>(null) }
-
+    var webRtc by remember { mutableStateOf<WebRtcSession?>(null) }
+    val context = LocalContext.current
     val mainHandler = remember { Handler(Looper.getMainLooper()) }
+
+    fun ensureWebRtc(): WebRtcSession {
+        webRtc?.let { return it }
+        return WebRtcSession(
+            context = context,
+            sendSignal = { message -> client?.sendSignal(message) },
+            onStatus = { message ->
+                mainHandler.post { status = message }
+            },
+            onRemoteVideo = {
+                mainHandler.post { status = "Remote video track received" }
+            }
+        ).also { webRtc = it }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            webRtc?.close()
+            client?.disconnect()
+        }
+    }
+
+    LaunchedEffect(projectionData) {
+        projectionData?.let { data ->
+            try {
+                val session = ensureWebRtc()
+                session.startScreenCapture(data)
+                session.createOffer()
+                status = "Screen capture started; sending connection offer"
+            } catch (e: Exception) {
+                status = "Screen sharing error: ${e.message}"
+            } finally {
+                onProjectionHandled()
+            }
+        }
+    }
 
     Surface(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -92,10 +133,20 @@ fun PairingScreen(onStartScreenShare: () -> Unit) {
                                                 event.optString("pin")
                                             status = "Pairing code generated"
                                         }
-                                        "pairing-joined" ->
+                                        "pairing-joined" -> {
+                                            ensureWebRtc()
                                             status = "Successfully paired!"
-                                        "peer-joined" ->
+                                        }
+                                        "peer-joined" -> {
+                                            ensureWebRtc()
                                             status = "Another phone joined"
+                                        }
+                                        "offer" ->
+                                            ensureWebRtc().handleOffer(event.optString("sdp"))
+                                        "answer" ->
+                                            ensureWebRtc().handleAnswer(event.optString("sdp"))
+                                        "ice-candidate" ->
+                                            ensureWebRtc().handleIceCandidate(event)
                                         "peer-left" ->
                                             status = "Other phone disconnected"
                                         "room-closed" ->
